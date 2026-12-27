@@ -164,6 +164,23 @@ describe('settings schema', () => {
     }
   });
 
+  it('accepts agy-bridge as a provider and persists its model entry', () => {
+    const r = SettingsSchema.safeParse({
+      ...defaultSettings(),
+      ai: {
+        provider: 'agy-bridge',
+        model: 'gemini-4-hydrogen-high',
+        endpoint: 'http://localhost:11436',
+        models: { 'agy-bridge': 'gemini-helium-high' },
+      },
+    });
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.ai.provider).toBe('agy-bridge');
+      expect(r.data.ai.models['agy-bridge']).toBe('gemini-helium-high');
+    }
+  });
+
   it('backfills models={} for settings stored before the field existed', () => {
     const migrated = migrateSettings(
       { ai: { provider: 'ollama', model: 'qwen2.5:14b' } },

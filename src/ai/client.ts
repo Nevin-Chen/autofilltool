@@ -15,6 +15,10 @@ import {
   streamClaudeBridge,
   CLAUDE_BRIDGE_DEFAULT_MODEL,
 } from './providers/claude-bridge';
+import {
+  streamAgyBridge,
+  AGY_BRIDGE_DEFAULT_MODEL,
+} from './providers/agy-bridge';
 import { extractResumeText, isResumePlaceholder } from './resume-text';
 import { isWorkEligibilityQuestion } from '@/lib/work-auth';
 import { log } from '@/lib/logger';
@@ -62,71 +66,17 @@ export async function* dispatch(
 
   try {
     const maxTokens = estimateTokens(req.maxChars);
-    if (settings.provider === 'openai') {
-      const model = settings.model || OPENAI_DEFAULT_MODEL;
-      for await (const text of streamOpenAI({
-        apiKey,
-        model,
-        system: prompt.system,
-        user: prompt.user,
-        maxTokens,
-        temperature: WRITING_TEMPERATURE,
-      })) {
-        yield { kind: 'delta', text };
-      }
-    } else if (settings.provider === 'anthropic') {
-      const model = settings.model || ANTHROPIC_DEFAULT_MODEL;
-      for await (const text of streamAnthropic({
-        apiKey,
-        model,
-        system: prompt.system,
-        user: prompt.user,
-        maxTokens,
-        temperature: WRITING_TEMPERATURE,
-      })) {
-        yield { kind: 'delta', text };
-      }
-    } else if (settings.provider === 'gemini') {
-      const model = settings.model || GEMINI_DEFAULT_MODEL;
-      for await (const text of streamGemini({
-        apiKey,
-        model,
-        system: prompt.system,
-        user: prompt.user,
-        maxTokens,
-        temperature: WRITING_TEMPERATURE,
-      })) {
-        yield { kind: 'delta', text };
-      }
-    } else if (settings.provider === 'claude-bridge') {
-      const model = settings.model || CLAUDE_BRIDGE_DEFAULT_MODEL;
-      for await (const text of streamClaudeBridge({
-        apiKey,
-        model,
-        system: prompt.system,
-        user: prompt.user,
-        maxTokens,
-        temperature: WRITING_TEMPERATURE,
-        endpoint: settings.endpoint,
-      })) {
-        yield { kind: 'delta', text };
-      }
-    } else if (settings.provider === 'ollama') {
-      const model = settings.model || OLLAMA_DEFAULT_MODEL;
-      for await (const text of streamOllama({
-        apiKey,
-        model,
-        system: prompt.system,
-        user: prompt.user,
-        maxTokens,
-        temperature: WRITING_TEMPERATURE,
-        endpoint: settings.endpoint,
-      })) {
-        yield { kind: 'delta', text };
-      }
-    } else {
+    const stream = openProviderStream(settings, prompt, {
+      apiKey,
+      maxTokens,
+      temperature: WRITING_TEMPERATURE,
+    });
+    if (!stream) {
       yield { kind: 'error', message: `Unknown provider: ${settings.provider}` };
       return;
+    }
+    for await (const text of stream) {
+      yield { kind: 'delta', text };
     }
     yield { kind: 'done' };
   } catch (err) {
@@ -671,6 +621,48 @@ export function pickClassifyMode(req: ClassifyRequest): ClassifyMode {
   return 'strict';
 }
 
+function openProviderStream(
+  settings: AiSettings,
+  prompt: BuiltPrompt,
+  opts: { apiKey: string; maxTokens: number; temperature: number },
+): AsyncGenerator<string, void, unknown> | null {
+  const base = {
+    apiKey: opts.apiKey,
+    system: prompt.system,
+    user: prompt.user,
+    maxTokens: opts.maxTokens,
+    temperature: opts.temperature,
+  };
+  switch (settings.provider) {
+    case 'openai':
+      return streamOpenAI({ ...base, model: settings.model || OPENAI_DEFAULT_MODEL });
+    case 'anthropic':
+      return streamAnthropic({ ...base, model: settings.model || ANTHROPIC_DEFAULT_MODEL });
+    case 'gemini':
+      return streamGemini({ ...base, model: settings.model || GEMINI_DEFAULT_MODEL });
+    case 'claude-bridge':
+      return streamClaudeBridge({
+        ...base,
+        model: settings.model || CLAUDE_BRIDGE_DEFAULT_MODEL,
+        endpoint: settings.endpoint,
+      });
+    case 'agy-bridge':
+      return streamAgyBridge({
+        ...base,
+        model: settings.model || AGY_BRIDGE_DEFAULT_MODEL,
+        endpoint: settings.endpoint,
+      });
+    case 'ollama':
+      return streamOllama({
+        ...base,
+        model: settings.model || OLLAMA_DEFAULT_MODEL,
+        endpoint: settings.endpoint,
+      });
+    default:
+      return null;
+  }
+}
+
 async function classifyDirect(
   prompt: BuiltClassifyPrompt,
   settings: AiSettings,
@@ -684,77 +676,15 @@ async function classifyDirect(
     let accumulated = '';
     const maxTokens = opts.maxTokens ?? 200;
     const accumulationCap = opts.fieldType === 'textarea' ? 4000 : 600;
-    const temperature = 0;
-    const apiKey = activeApiKey(settings);
-    if (settings.provider === 'openai') {
-      const model = settings.model || OPENAI_DEFAULT_MODEL;
-      for await (const text of streamOpenAI({
-        apiKey,
-        model,
-        system: prompt.system,
-        user: prompt.user,
-        maxTokens,
-        temperature,
-      })) {
-        accumulated += text;
-        if (accumulated.length > accumulationCap) break;
-      }
-    } else if (settings.provider === 'anthropic') {
-      const model = settings.model || ANTHROPIC_DEFAULT_MODEL;
-      for await (const text of streamAnthropic({
-        apiKey,
-        model,
-        system: prompt.system,
-        user: prompt.user,
-        maxTokens,
-        temperature,
-      })) {
-        accumulated += text;
-        if (accumulated.length > accumulationCap) break;
-      }
-    } else if (settings.provider === 'gemini') {
-      const model = settings.model || GEMINI_DEFAULT_MODEL;
-      for await (const text of streamGemini({
-        apiKey,
-        model,
-        system: prompt.system,
-        user: prompt.user,
-        maxTokens,
-        temperature,
-      })) {
-        accumulated += text;
-        if (accumulated.length > accumulationCap) break;
-      }
-    } else if (settings.provider === 'claude-bridge') {
-      const model = settings.model || CLAUDE_BRIDGE_DEFAULT_MODEL;
-      for await (const text of streamClaudeBridge({
-        apiKey,
-        model,
-        system: prompt.system,
-        user: prompt.user,
-        maxTokens,
-        temperature,
-        endpoint: settings.endpoint,
-      })) {
-        accumulated += text;
-        if (accumulated.length > accumulationCap) break;
-      }
-    } else if (settings.provider === 'ollama') {
-      const model = settings.model || OLLAMA_DEFAULT_MODEL;
-      for await (const text of streamOllama({
-        apiKey,
-        model,
-        system: prompt.system,
-        user: prompt.user,
-        maxTokens,
-        temperature,
-        endpoint: settings.endpoint,
-      })) {
-        accumulated += text;
-        if (accumulated.length > accumulationCap) break;
-      }
-    } else {
-      return null;
+    const stream = openProviderStream(settings, prompt, {
+      apiKey: activeApiKey(settings),
+      maxTokens,
+      temperature: 0,
+    });
+    if (!stream) return null;
+    for await (const text of stream) {
+      accumulated += text;
+      if (accumulated.length > accumulationCap) break;
     }
     return parseClassifyResponse(accumulated, opts.fieldType, opts.options);
   } catch (err) {

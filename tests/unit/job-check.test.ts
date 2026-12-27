@@ -360,6 +360,47 @@ describe('runJobCheck', () => {
     expect(deps.readSearchPage).not.toHaveBeenCalled();
   });
 
+  it('uses the configured agy-bridge endpoint and model when agy-bridge is the AI provider', async () => {
+    const settings = defaultSettings();
+    settings.ai = {
+      ...settings.ai,
+      provider: 'agy-bridge',
+      model: 'gemini-helium-high',
+      endpoint: 'http://127.0.0.1:11600',
+    };
+    settings.jobs = {
+      searches: [{ id: 's1', label: 'Software engineer', url: SEARCH_URL, maxPages: null, active: true }],
+    };
+    await setSettings(settings);
+    const deps = makeDeps();
+    await runJobCheck(deps);
+    expect(deps.screenBatch).toHaveBeenCalledWith(
+      expect.anything(),
+      'http://127.0.0.1:11600',
+      undefined,
+      { bridge: 'agy-bridge', model: 'gemini-helium-high' },
+    );
+    expect(deps.reviewJob).toHaveBeenCalledWith(
+      expect.anything(),
+      'http://127.0.0.1:11600',
+      undefined,
+      { bridge: 'agy-bridge', model: 'gemini-helium-high' },
+    );
+  });
+
+  it('names the Antigravity bridge when agy-bridge permission is missing', async () => {
+    const settings = defaultSettings();
+    settings.ai = { ...settings.ai, provider: 'agy-bridge' };
+    settings.jobs = {
+      searches: [{ id: 's1', label: 'Software engineer', url: SEARCH_URL, maxPages: null, active: true }],
+    };
+    await setSettings(settings);
+    const deps = makeDeps();
+    deps.canReachBridge.mockResolvedValue(false);
+    const check = await runJobCheck(deps);
+    expect(check.error).toMatch(/Antigravity bridge at http:\/\/localhost:11436/);
+  });
+
   it('records a bridge failure during the screen and stores no verdicts', async () => {
     await saveSearches();
     const deps = makeDeps();
@@ -394,6 +435,14 @@ describe('bridgeEndpoint', () => {
     const settings = defaultSettings();
     settings.ai = { ...settings.ai, provider: 'claude-bridge', endpoint: 'http://127.0.0.1:11500/v1/chat/completions' };
     expect(bridgeEndpoint(settings)).toBe('http://127.0.0.1:11500');
+  });
+
+  it('uses port 11436 (or the configured endpoint) when agy-bridge is the AI provider', () => {
+    const settings = defaultSettings();
+    settings.ai = { ...settings.ai, provider: 'agy-bridge', endpoint: '' };
+    expect(bridgeEndpoint(settings)).toBe('http://localhost:11436');
+    settings.ai = { ...settings.ai, provider: 'agy-bridge', endpoint: 'http://127.0.0.1:11600/v1/chat/completions' };
+    expect(bridgeEndpoint(settings)).toBe('http://127.0.0.1:11600');
   });
 
   it('falls back to the default bridge port otherwise', () => {

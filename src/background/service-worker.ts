@@ -35,6 +35,7 @@ import {
   resolveOriginForPermission,
 } from '@/ai/providers/ollama';
 import { CLAUDE_BRIDGE_DEFAULT_BASE } from '@/ai/providers/claude-bridge';
+import { AGY_BRIDGE_DEFAULT_BASE } from '@/ai/providers/agy-bridge';
 import {
   AI_PORT_NAME,
   isAiClientMsg,
@@ -392,24 +393,7 @@ chrome.runtime.onConnect.addListener((port) => {
         bytesBase64Length: resume?.bytesBase64.length ?? 0,
         provider: settings.ai.provider,
       });
-      const providerHost =
-        settings.ai.provider === 'openai'
-          ? 'https://api.openai.com/'
-          : settings.ai.provider === 'anthropic'
-            ? 'https://api.anthropic.com/'
-            : settings.ai.provider === 'gemini'
-              ? 'https://generativelanguage.googleapis.com/'
-              : settings.ai.provider === 'ollama'
-                ?
-                  resolveOriginForPermission(
-                    settings.ai.endpoint || OLLAMA_DEFAULT_BASE,
-                  ) ?? ''
-                : settings.ai.provider === 'claude-bridge'
-                  ?
-                    resolveOriginForPermission(
-                      settings.ai.endpoint || CLAUDE_BRIDGE_DEFAULT_BASE,
-                    ) ?? ''
-                  : '';
+      const providerHost = providerHostFor(settings.ai);
       if (providerHost) {
         const permitted = await hasOriginPermission(providerHost);
         if (!permitted) {
@@ -433,6 +417,29 @@ chrome.runtime.onConnect.addListener((port) => {
     }
   });
 });
+
+function providerHostFor(ai: Settings['ai']): string {
+  switch (ai.provider) {
+    case 'openai':
+      return 'https://api.openai.com/';
+    case 'anthropic':
+      return 'https://api.anthropic.com/';
+    case 'gemini':
+      return 'https://generativelanguage.googleapis.com/';
+    case 'ollama':
+      return resolveOriginForPermission(ai.endpoint || OLLAMA_DEFAULT_BASE) ?? '';
+    case 'claude-bridge':
+      return (
+        resolveOriginForPermission(ai.endpoint || CLAUDE_BRIDGE_DEFAULT_BASE) ?? ''
+      );
+    case 'agy-bridge':
+      return (
+        resolveOriginForPermission(ai.endpoint || AGY_BRIDGE_DEFAULT_BASE) ?? ''
+      );
+    default:
+      return '';
+  }
+}
 
 function safePost(port: chrome.runtime.Port, msg: AiBgToClient): void {
   try {

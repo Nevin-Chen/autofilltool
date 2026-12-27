@@ -4,7 +4,7 @@ A somewhat lazy tool to make the most out of local models and AI subscriptions f
 
 ## Links
 
-- [Claude Code bridge setup](bridge/README.md)
+- [Local bridges setup (Claude Code & Antigravity)](bridge/README.md)
 
 ## Features
 
@@ -47,7 +47,7 @@ A somewhat lazy tool to make the most out of local models and AI subscriptions f
 
 #### **AI**
 - Adds an **Autofill** button to textarea fields that drafts an answer from the job description on the page, the text in your résumé, and the role
-- Five providers: OpenAI, Anthropic, Gemini, Ollama, or your Claude Code subscription through the local bridge
+- Six providers: OpenAI, Anthropic, Gemini, Ollama, or your Claude Code / Antigravity subscription through the local bridges
 - **Use AI for skipped fields** lets the model answer what your profile couldn't. It sees your saved jobs, your schools, and the role you're applying for, so "have you worked here before" or "do you meet the experience requirement" is answered from your history
 - By default it only touches fields the form marks required (`required`, `aria-required`, or a `*` or `✱` on the label). Optional fields show up as skipped in the review pane. Turn off **Only answer required fields** in the popup to let it fill everything
 
@@ -100,7 +100,7 @@ A somewhat lazy tool to make the most out of local models and AI subscriptions f
 | **Storage** | `chrome.storage.local` |
 | **Résumé Parsing** | pdfjs-dist (PDF), mammoth (DOCX) |
 | **Content Extraction** | Mozilla Readability |
-| **AI Providers** | OpenAI, Anthropic, Gemini, Ollama, Claude Code bridge |
+| **AI Providers** | OpenAI, Anthropic, Gemini, Ollama, Claude Code bridge, Antigravity bridge |
 | **Testing** | Vitest, jsdom, Playwright |
 
 ## Architecture
@@ -122,7 +122,7 @@ A somewhat lazy tool to make the most out of local models and AI subscriptions f
 
 - Node 20+
 - Google Chrome
-- Optional, for local AI: [Ollama](https://ollama.com), or Claude Code logged in with a Pro/Max subscription
+- Optional, for local AI: [Ollama](https://ollama.com), Claude Code logged in with a Pro/Max subscription, or Antigravity CLI (`agy`) logged in with your Google account
 
 ## Local Development Setup
 
@@ -173,17 +173,21 @@ Vite 5 only allows local HTTP origins through its dev-server CORS, which blocks 
 | Google Gemini | `gemini-2.5-flash` | [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) |
 | Ollama | `llama3.2` | none, install [ollama.com](https://ollama.com) → `ollama pull llama3.2` |
 | Claude Code (local bridge) | `opus` | none, uses your subscription |
+| Antigravity (local bridge) | `gemini-4-hydrogen-high` | none, uses your `agy` CLI login |
 
-### Claude Code Bridge
+### Local CLI Bridges (Claude Code & Antigravity)
 
-Drafts through your Claude Code subscription instead of a paid API key, in a writing voice you define. It doesn't use Ollama.
+Drafts through your Claude Code subscription or Google Antigravity (`agy`) login instead of a paid API key, in a writing voice you define. Neither uses Ollama.
 
 ```bash
-npm run bridge         # start on http://localhost:11435
-npm run bridge:stop    # stop it from anywhere
+npm run bridge           # Claude Code bridge on http://localhost:11435
+npm run bridge:stop      # stop Claude bridge
+
+npm run bridge:agy       # Antigravity bridge on http://localhost:11436
+npm run bridge:agy:stop  # stop Antigravity bridge
 ```
 
-Then pick **Claude Code (local bridge)** in Options. The endpoint and model fill in on their own. Full setup, including the writing-voice spec, is in [bridge/README.md](bridge/README.md).
+Then pick **Claude Code (local bridge)** or **Antigravity (local bridge)** in Options. The endpoint and model fill in on their own. Full setup, including the writing-voice spec, is in [bridge/README.md](bridge/README.md).
 
 ### What gets sent to the provider
 
@@ -193,7 +197,7 @@ Then pick **Claude Code (local bridge)** in Options. The endpoint and model fill
 - The job description from the page (up to 3,000 characters)
 - Your résumé text (up to 6,000 characters)
 
-**Job feed** (always the Claude Code bridge):
+**Job feed** (uses the Antigravity bridge when selected in Options, or the Claude Code bridge otherwise):
 - Every request: a profile summary (the same one AI fill uses), your default résumé text (up to 6,000 characters), and up to 10 of your recent disagreements with their notes
 - Screen (`sonnet`, 20 listings per request): each new listing's title, company, city, workplace type, pay, years asked, the board's requirements summary, and its tools
 - Review (`opus`, one listing per request, 3 at a time): the same fields plus the full posting text (up to 12,000 characters)
@@ -225,13 +229,17 @@ npm run lint       # eslint
 
 The extension itself doesn't need any. Everything you configure lives in the Options page and is stored in `chrome.storage.local`.
 
-The Claude Code bridge reads these, all optional:
+The local bridges read these, all optional:
 
 ```bash
-PORT=11435                          # port to listen on
-CLAUDE_MODEL=opus                   # model when the extension sends a non-Claude name
-VOICE_SPEC=bridge/voice-spec.md     # path to your writing-voice spec
+PORT=11435                          # 11435 for Claude bridge, 11436 for AGY bridge
+CLAUDE_MODEL=opus                   # fallback model for Claude bridge
 CLAUDE_BIN=claude                   # path to the claude CLI if not on PATH
+AGY_MODEL=gemini-4-hydrogen-high    # fallback model for AGY bridge
+AGY_EFFORT=                         # optional --effort override for agy
+AGY_BIN=agy                         # path to the agy CLI if not on PATH
+VOICE_SPEC=bridge/voice-spec.md     # path to your writing-voice spec
+VOICE_SAMPLES=                      # path to extra writing samples
 BRIDGE_TIMEOUT_MS=180000            # kill a draft that runs longer than this
 ```
 
@@ -256,7 +264,7 @@ BRIDGE_TIMEOUT_MS=180000            # kill a draft that runs longer than this
 | `api.openai.com` | OpenAI streaming endpoint |
 | `api.anthropic.com` | Anthropic `/v1/messages` streaming endpoint |
 | `generativelanguage.googleapis.com` | Google Gemini |
-| `http://localhost/*`, `http://127.0.0.1/*` | Ollama (11434) or the Claude Code bridge (11435) |
+| `http://localhost/*`, `http://127.0.0.1/*` | Ollama (11434), Claude Code bridge (11435), or Antigravity bridge (11436) |
 
 No `tabs` and no `webRequest`. The background only injects into a page outside the ATS list when an ATS iframe loads inside it.
 
@@ -282,7 +290,7 @@ src/
 ├── lib/          Messaging, events, permissions, logger, history export
 ├── types/        Shared message envelope
 └── ui/           React + Tailwind options page, popup, and Jobs page
-bridge/           Local Claude Code subscription bridge (not part of the extension build)
+bridge/           Local CLI subscription bridges (Claude Code & Antigravity; not part of the extension build)
 ```
 
 ## Roadmap

@@ -7,6 +7,11 @@ import {
   resolveOriginForPermission,
   streamClaudeBridge,
 } from '@/ai/providers/claude-bridge';
+import {
+  AGY_BRIDGE_DEFAULT_BASE,
+  AGY_BRIDGE_DEFAULT_MODEL,
+  streamAgyBridge,
+} from '@/ai/providers/agy-bridge';
 import { hasOriginPermission } from '@/lib/permissions';
 import { sourceForUrl, type JobSource, type ListingDetails } from '@/jobs/sources';
 import { createLimiter, createPacer, pickInRange, type Pacer } from '@/jobs/pacing';
@@ -49,12 +54,45 @@ type Prompt = { system: string; user: string };
 
 type JobOrigin = { checkId: string; searchId: string };
 
+export type BridgeKind = 'claude-bridge' | 'agy-bridge';
+
+export type BridgeRequestOptions = {
+  bridge: BridgeKind;
+  model?: string;
+};
+
+const BRIDGE_META: Record<
+  BridgeKind,
+  {
+    label: string;
+    agentName: string;
+    startCmd: string;
+    screenModel: string;
+    reviewModel: string;
+  }
+> = {
+  'claude-bridge': {
+    label: 'Claude bridge',
+    agentName: 'Claude',
+    startCmd: 'npm run bridge',
+    screenModel: JOB_SCREEN_MODEL,
+    reviewModel: JOB_REVIEW_MODEL,
+  },
+  'agy-bridge': {
+    label: 'Antigravity bridge',
+    agentName: 'Antigravity',
+    startCmd: 'npm run bridge:agy',
+    screenModel: AGY_BRIDGE_DEFAULT_MODEL,
+    reviewModel: AGY_BRIDGE_DEFAULT_MODEL,
+  },
+};
+
 export type JobCheckDeps = {
   sourceForUrl: (url: string) => JobSource | null;
   openSession: () => BrowsingSession;
   readListingPage: (url: string, source: JobSource) => Promise<unknown>;
-  screenBatch: (prompt: Prompt, endpoint: string, signal?: AbortSignal) => Promise<string>;
-  reviewJob: (prompt: Prompt, endpoint: string, signal?: AbortSignal) => Promise<string>;
+  screenBatch: (prompt: Prompt, endpoint: string, signal?: AbortSignal, options?: BridgeRequestOptions) => Promise<string>;
+  reviewJob: (prompt: Prompt, endpoint: string, signal?: AbortSignal, options?: BridgeRequestOptions) => Promise<string>;
   canReachBridge: (endpoint: string) => Promise<boolean>;
   setBadge: (fits: number) => Promise<void>;
   sleep: (ms: number) => Promise<void>;
@@ -75,8 +113,16 @@ export const defaultJobCheckDeps: JobCheckDeps = {
       await session.close();
     }
   },
-  screenBatch: (prompt, endpoint, signal) => askBridge(prompt, endpoint, JOB_SCREEN_MODEL, JOB_SCREEN_MAX_TOKENS, signal),
-  reviewJob: (prompt, endpoint, signal) => askBridge(prompt, endpoint, JOB_REVIEW_MODEL, JOB_REVIEW_MAX_TOKENS, signal),
+  screenBatch: (prompt, endpoint, signal, opts) => {
+    const bridge = opts?.bridge ?? 'claude-bridge';
+    const model = opts?.model || BRIDGE_META[bridge].screenModel;
+    return askBridge(prompt, endpoint, model, JOB_SCREEN_MAX_TOKENS, signal, bridge);
+  },
+  reviewJob: (prompt, endpoint, signal, opts) => {
+    const bridge = opts?.bridge ?? 'claude-bridge';
+    const model = opts?.model || BRIDGE_META[bridge].reviewModel;
+    return askBridge(prompt, endpoint, model, JOB_REVIEW_MAX_TOKENS, signal, bridge);
+  },
   canReachBridge: (endpoint) => hasOriginPermission(endpoint),
   setBadge: showFitsOnBadge,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -183,9 +229,13 @@ export async function runJobCheck(
     if (settings.jobs.searches.length === 0) throw new Error('Add a saved search on the Jobs page first.');
     const searches = settings.jobs.searches.filter((search) => search.active);
     if (searches.length === 0) throw new Error('All your saved searches are turned off. Tick at least one on the Jobs page.');
+    const bridge = bridgeKind(settings);
+    const meta = BRIDGE_META[bridge];
+    const agyModel = bridge === 'agy-bridge' ? settings.ai.model.trim() || AGY_BRIDGE_DEFAULT_MODEL : undefined;
+    const bridgeOpts: BridgeRequestOptions = { bridge, ...(agyModel ? { model: agyModel } : {}) };
     const endpoint = bridgeEndpoint(settings);
     if (!(await deps.canReachBridge(endpoint))) {
-      throw new Error(`No permission to reach the Claude bridge at ${endpoint}. Grant it in Options > AI.`);
+      throw new Error(`No permission to reach the ${meta.label} at ${endpoint}. Grant it in Options > AI.`);
     }
 
     const resume = defaultVariant(library);
@@ -214,7 +264,7 @@ export async function runJobCheck(
         reviewSlots(async () => {
           if (signal?.aborted) return;
           try {
-            const job = await reviewCandidate(candidate, details, context, endpoint, origin, deps, signal);
+            const job = await reviewCandidate(candidate, details, context, endpoint, origin, deps, signal, bridgeOpts);
             if (!job) {
               counts.unjudged++;
               return;
@@ -245,7 +295,7 @@ export async function runJobCheck(
         throwIfStopped();
         await patchCheck({ phase: `Screening ${batch.length} new listings from ${where}` });
         const results = parseScreenResponse(
-          await guard(deps.screenBatch(buildScreenPrompt(batch, context), endpoint, signal)),
+          await guard(deps.screenBatch(buildScreenPrompt(batch, context), endpoint, signal, bridgeOpts)),
         );
         const judgedAt = deps.now().toISOString();
         const settled: JudgedJob[] = [];
@@ -373,7 +423,7 @@ export async function runJobCheck(
     }
 
     throwIfStopped();
-    if (reviews.length > 0) await patchCheck({ phase: `Claude is finishing ${reviews.length} reviews` });
+    if (reviews.length > 0) await patchCheck({ phase: `${meta.agentName} is finishing ${reviews.length} reviews` });
     await guard(Promise.all(reviews));
     throwIfStopped();
     if (reviews.length > 0 && counts.reviewed === 0 && lastReviewError) throw lastReviewError;
@@ -414,6 +464,7 @@ async function reviewCandidate(
   origin: JobOrigin,
   deps: JobCheckDeps,
   signal?: AbortSignal,
+  bridgeOpts?: BridgeRequestOptions,
 ): Promise<JudgedJob | null> {
   const listing: JobListing = {
     ...candidate.listing,
@@ -427,7 +478,7 @@ async function reviewCandidate(
   if (!description) return null;
   const descriptionSource: DeepReview['descriptionSource'] = fullDescription ? 'full' : 'summary';
   const raw = parseReviewResponse(
-    await deps.reviewJob(buildReviewPrompt({ listing, description, descriptionSource }, context), endpoint, signal),
+    await deps.reviewJob(buildReviewPrompt({ listing, description, descriptionSource }, context), endpoint, signal, bridgeOpts),
   );
   if (!raw) return null;
   const { verdict, review } = finalizeReview(
@@ -486,10 +537,17 @@ function checkById(feed: JobFeed, id: string): JobCheck {
   return check;
 }
 
+export function bridgeKind(settings: Settings): BridgeKind {
+  return settings.ai.provider === 'agy-bridge' ? 'agy-bridge' : 'claude-bridge';
+}
+
 export function bridgeEndpoint(settings: Settings): string {
-  const configured = settings.ai.provider === 'claude-bridge' ? settings.ai.endpoint.trim() : '';
-  const origin = resolveOriginForPermission(configured || CLAUDE_BRIDGE_DEFAULT_BASE);
-  return origin ? origin.slice(0, -1) : CLAUDE_BRIDGE_DEFAULT_BASE;
+  const kind = bridgeKind(settings);
+  const defaultBase =
+    kind === 'agy-bridge' ? AGY_BRIDGE_DEFAULT_BASE : CLAUDE_BRIDGE_DEFAULT_BASE;
+  const configured = settings.ai.provider === kind ? settings.ai.endpoint.trim() : '';
+  const origin = resolveOriginForPermission(configured || defaultBase);
+  return origin ? origin.slice(0, -1) : defaultBase;
 }
 
 function searchName(search: JobSearch): string {
@@ -502,10 +560,13 @@ async function askBridge(
   model: string,
   maxTokens: number,
   signal?: AbortSignal,
+  bridge: BridgeKind = 'claude-bridge',
 ): Promise<string> {
+  const meta = BRIDGE_META[bridge];
+  const stream = bridge === 'agy-bridge' ? streamAgyBridge : streamClaudeBridge;
   let text = '';
   try {
-    for await (const chunk of streamClaudeBridge({
+    for await (const chunk of stream({
       apiKey: '',
       model,
       system: prompt.system,
@@ -519,7 +580,7 @@ async function askBridge(
     }
   } catch (err) {
     if (err instanceof TypeError) {
-      throw new Error(`Couldn't reach the Claude bridge at ${endpoint}. Start it with \`npm run bridge\`.`);
+      throw new Error(`Couldn't reach the ${meta.label} at ${endpoint}. Start it with \`${meta.startCmd}\`.`);
     }
     throw err;
   }

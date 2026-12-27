@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
   buildPrompt,
+  classifyField,
+  dispatch,
   extractResumeText,
   estimateTokens,
 } from '@/ai/client';
-import { emptyProfile, type ResumeRecord } from '@/profile/schema';
+import { defaultSettings, emptyProfile, type ResumeRecord } from '@/profile/schema';
 import { bytesToBase64 } from '@/profile/resume';
 
 function resumeFromText(txt: string, filename = 'cv.txt'): ResumeRecord {
@@ -280,5 +282,84 @@ describe('buildPrompt anti-hallucination kill switch', () => {
       );
       expect(system).not.toMatch(/ABOUT THE CANDIDATE is empty/);
     }
+  });
+});
+
+describe('agy-bridge client dispatch & classifyField', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function sseFetchMock(content: string) {
+    const encoder = new TextEncoder();
+    return vi.fn(async () => {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`,
+            ),
+          );
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    });
+  }
+
+  it('dispatches Suggest drafts through the AGY bridge on port 11436', async () => {
+    const fetchMock = sseFetchMock('Built distributed pipelines.');
+    vi.stubGlobal('fetch', fetchMock);
+    const settings = {
+      ...defaultSettings().ai,
+      provider: 'agy-bridge' as const,
+      model: '',
+      endpoint: '',
+    };
+
+    const chunks: string[] = [];
+    for await (const ev of dispatch(
+      { question: 'Why us?' },
+      settings,
+      resumeFromText('Ada Lovelace — Backend Engineer.'),
+    )) {
+      if (ev.kind === 'delta') chunks.push(ev.text);
+    }
+
+    expect(chunks.join('')).toBe('Built distributed pipelines.');
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://localhost:11436/v1/chat/completions');
+    expect(JSON.parse(init.body as string).model).toBe('gemini-4-hydrogen-high');
+  });
+
+  it('classifies skipped fields through the AGY bridge without an API key', async () => {
+    const fetchMock = sseFetchMock('Yes');
+    vi.stubGlobal('fetch', fetchMock);
+    const settings = {
+      ...defaultSettings().ai,
+      provider: 'agy-bridge' as const,
+      model: 'gemini-helium-high',
+      endpoint: 'http://127.0.0.1:11600',
+    };
+
+    const value = await classifyField(
+      {
+        question: 'Can you work onsite?',
+        fieldType: 'radio',
+        options: ['Yes', 'No'],
+        wasClassified: false,
+      },
+      settings,
+      emptyProfile(),
+    );
+
+    expect(value).toBe('Yes');
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://127.0.0.1:11600/v1/chat/completions');
+    expect(JSON.parse(init.body as string).model).toBe('gemini-helium-high');
   });
 });
