@@ -129,11 +129,12 @@ export const AiProviderSchema = z.enum([
   'gemini',
   'ollama',
   'claude-bridge',
+  'agy-bridge',
   'none',
 ]);
 export type AiProvider = z.infer<typeof AiProviderSchema>;
 
-const KEYLESS_PROVIDERS = new Set<string>(['ollama', 'claude-bridge']);
+const KEYLESS_PROVIDERS = new Set<string>(['ollama', 'claude-bridge', 'agy-bridge']);
 
 export function providerNeedsKey(provider: string): boolean {
   return provider !== 'none' && !KEYLESS_PROVIDERS.has(provider);

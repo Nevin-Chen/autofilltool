@@ -20,7 +20,9 @@ export function Results(props: {
   now: Date;
   feedback: readonly JobFeedback[];
   searches: readonly JobSearch[];
+  judgeName?: string;
 }) {
+  const judgeName = props.judgeName ?? 'Claude';
   const groups = useMemo(() => groupByCheck(props.jobs, props.checks), [props.jobs, props.checks]);
   const byId = useMemo(() => new Map(props.jobs.map((job) => [job.id, job])), [props.jobs]);
   const feedbackById = useMemo(
@@ -57,6 +59,7 @@ export function Results(props: {
               now={props.now}
               feedbackById={feedbackById}
               searchLabels={searchLabels}
+              judgeName={judgeName}
             />
             <JobList
               title="Maybe"
@@ -64,6 +67,7 @@ export function Results(props: {
               now={props.now}
               feedbackById={feedbackById}
               searchLabels={searchLabels}
+              judgeName={judgeName}
             />
             <CompactList
               title="Skipped"
@@ -71,6 +75,7 @@ export function Results(props: {
               describe={(job) => job.reason}
               feedbackById={feedbackById}
               searchLabels={searchLabels}
+              judgeName={judgeName}
             />
             <CompactList
               title="Repeats"
@@ -78,6 +83,7 @@ export function Results(props: {
               describe={(job) => repeatNote(job, job.repeatOf ? byId.get(job.repeatOf) : undefined)}
               feedbackById={feedbackById}
               searchLabels={searchLabels}
+              judgeName={judgeName}
             />
           </div>
         </details>
@@ -92,6 +98,7 @@ function JobList(props: {
   now: Date;
   feedbackById: ReadonlyMap<string, JobFeedback>;
   searchLabels: SearchLabels;
+  judgeName: string;
 }) {
   if (props.jobs.length === 0) return null;
   return (
@@ -107,6 +114,7 @@ function JobList(props: {
             now={props.now}
             feedback={props.feedbackById.get(job.id)}
             searchLabel={searchLabelOf(job, props.searchLabels)}
+            judgeName={props.judgeName}
           />
         ))}
       </ul>
@@ -114,7 +122,13 @@ function JobList(props: {
   );
 }
 
-function JobCard(props: { job: JudgedJob; now: Date; feedback: JobFeedback | undefined; searchLabel: string | undefined }) {
+function JobCard(props: {
+  job: JudgedJob;
+  now: Date;
+  feedback: JobFeedback | undefined;
+  searchLabel: string | undefined;
+  judgeName: string;
+}) {
   const { job } = props;
   return (
     <li>
@@ -140,7 +154,7 @@ function JobCard(props: { job: JudgedJob; now: Date; feedback: JobFeedback | und
         </summary>
         <div className="px-3 pb-3">
           <p className="text-sm text-slate-700 dark:text-slate-200">{job.reason}</p>
-          {job.review && <ReviewDetails review={job.review} />}
+          {job.review && <ReviewDetails review={job.review} judgeName={props.judgeName} />}
           <div className="mt-2 flex flex-wrap items-center gap-4 text-xs">
             <a href={job.listingUrl} target="_blank" rel="noreferrer" className="text-sky-700 hover:underline dark:text-sky-400">
               Job page
@@ -151,7 +165,7 @@ function JobCard(props: { job: JudgedJob; now: Date; feedback: JobFeedback | und
               </a>
             )}
             <span className="ml-auto">
-              <FeedbackControls job={job} feedback={props.feedback} />
+              <FeedbackControls job={job} feedback={props.feedback} judgeName={props.judgeName} />
             </span>
           </div>
         </div>
@@ -173,7 +187,7 @@ function SearchLabel({ label }: { label: string | undefined }) {
   );
 }
 
-function ReviewDetails({ review }: { review: DeepReview }) {
+function ReviewDetails({ review, judgeName }: { review: DeepReview; judgeName: string }) {
   const mustHaves = review.requirements.filter((r) => r.importance === 'must');
   const met = mustHaves.filter((r) => r.status === 'met').length;
   return (
@@ -194,7 +208,7 @@ function ReviewDetails({ review }: { review: DeepReview }) {
       </div>
       {review.demotedForUnverifiedEvidence && (
         <p className="rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-          Claude rated this strong, but some résumé lines it quoted aren&apos;t in your résumé text, so it moved to Maybe.
+          {judgeName} rated this strong, but some résumé lines it quoted aren&apos;t in your résumé text, so it moved to Maybe.
           Check the quotes marked below.
         </p>
       )}
@@ -254,7 +268,12 @@ function Chip(props: { children: ReactNode; tone?: 'neutral' | 'warn' }) {
   return <span className={`rounded px-1.5 py-0.5 text-[11px] ${tone}`}>{props.children}</span>;
 }
 
-function FeedbackControls(props: { job: JudgedJob; feedback: JobFeedback | undefined; agreeable?: boolean }) {
+function FeedbackControls(props: {
+  job: JudgedJob;
+  feedback: JobFeedback | undefined;
+  judgeName: string;
+  agreeable?: boolean;
+}) {
   const { job, feedback } = props;
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState('');
@@ -286,8 +305,8 @@ function FeedbackControls(props: { job: JudgedJob; feedback: JobFeedback | undef
           type="text"
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="What did Claude get wrong?"
-          aria-label={`What Claude got wrong about ${job.title}`}
+          placeholder={`What did ${props.judgeName} get wrong?`}
+          aria-label={`What ${props.judgeName} got wrong about ${job.title}`}
           autoFocus
           className="w-64 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
         />
@@ -333,6 +352,7 @@ function CompactList(props: {
   describe: (job: JudgedJob) => string;
   feedbackById: ReadonlyMap<string, JobFeedback>;
   searchLabels: SearchLabels;
+  judgeName: string;
 }) {
   if (props.jobs.length === 0) return null;
   return (
@@ -348,7 +368,12 @@ function CompactList(props: {
             </a>
             , {job.company}: {props.describe(job)} <SearchLabel label={searchLabelOf(job, props.searchLabels)} />{' '}
             <span className="text-xs">
-              <FeedbackControls job={job} feedback={props.feedbackById.get(job.id)} agreeable={false} />
+              <FeedbackControls
+                job={job}
+                feedback={props.feedbackById.get(job.id)}
+                judgeName={props.judgeName}
+                agreeable={false}
+              />
             </span>
           </li>
         ))}

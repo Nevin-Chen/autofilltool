@@ -3,8 +3,13 @@ import { describeCheck } from '@/jobs/summary';
 import { progressFractions, type JobCheck, type JobProgress } from '@/jobs/schema';
 import { ProgressBar } from '@/ui/ProgressBar';
 
-export function CheckStatus(props: { check: JobCheck | null; now: Date; startError: string | null }) {
-  const { check, now, startError } = props;
+export function CheckStatus(props: {
+  check: JobCheck | null;
+  now: Date;
+  startError: string | null;
+  judgeName?: string;
+}) {
+  const { check, now, startError, judgeName = 'Claude' } = props;
   const failed = check?.status === 'failed';
   const interrupted = check !== null && isStale(check, now);
   const counts = check?.status === 'ok' || check?.status === 'stopped' ? check.counts : null;
@@ -16,18 +21,20 @@ export function CheckStatus(props: { check: JobCheck | null; now: Date; startErr
         )}
         {describeCheck(check, now)}
       </p>
-      {check?.status === 'running' && !interrupted && check.progress && <CheckProgress progress={check.progress} />}
+      {check?.status === 'running' && !interrupted && check.progress && (
+        <CheckProgress progress={check.progress} judgeName={judgeName} />
+      )}
       {counts && (
         <p className="text-xs text-slate-500 dark:text-slate-400">
           {counts.postedToday} recent listings on your searches · {counts.alreadySeen} already judged ·{' '}
-          {counts.identicalRepeats} identical repeats dropped · {counts.reviewed} read in full by Claude
+          {counts.identicalRepeats} identical repeats dropped · {counts.reviewed} read in full by {judgeName}
           {counts.summaryOnly > 0 && ` (${counts.summaryOnly} from the board's summary only, the posting page didn't load)`}
           {counts.unreadCards > 0 &&
             ` · ${counts.unreadCards} job cards hadn't finished loading in the background tab and were skipped`}
           {counts.deferred > 0 &&
             ` · ${counts.deferred} left for the next check because this check reached its click limit or hit a security check`}
           {counts.unjudged > 0 &&
-            ` · ${counts.unjudged} got no verdict from Claude and will be judged on the next check`}
+            ` · ${counts.unjudged} got no verdict from ${judgeName} and will be judged on the next check`}
         </p>
       )}
       {(failed || interrupted || startError) && (
@@ -42,7 +49,7 @@ export function CheckStatus(props: { check: JobCheck | null; now: Date; startErr
   );
 }
 
-function CheckProgress({ progress }: { progress: JobProgress }) {
+function CheckProgress({ progress, judgeName }: { progress: JobProgress; judgeName: string }) {
   const { browsing, reviews } = progressFractions(progress);
   const allPagesRead = progress.pagesDone >= progress.pagesPlanned;
   const browsingDetail = allPagesRead
@@ -58,7 +65,7 @@ function CheckProgress({ progress }: { progress: JobProgress }) {
       <ProgressBar label="Reading results" detail={browsingDetail} fraction={browsing} />
       {reviews !== null && (
         <ProgressBar
-          label="Claude reviews"
+          label={`${judgeName} reviews`}
           detail={`${progress.reviewsDone} of ${progress.reviewsQueued} done`}
           fraction={reviews}
         />

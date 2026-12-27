@@ -42,7 +42,9 @@ export function SearchSettings(props: {
   initial: JobFeedSettings;
   onSaved: (settings: JobFeedSettings) => void;
   checkRunning: boolean;
+  judgeName?: string;
 }) {
+  const judgeName = props.judgeName ?? 'Claude';
   const [searches, setSearches] = useState<SearchDraft[]>(() =>
     props.initial.searches.map((search) => ({ ...search, pagesInput: search.maxPages ? String(search.maxPages) : '' })),
   );
@@ -105,7 +107,7 @@ export function SearchSettings(props: {
     <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800/60">
       <Section
         title="Saved searches"
-        hint="Paste the URL of a LinkedIn search with your filters already set: keywords, location, date posted, salary. Turn a search off to skip it in checks; the switch saves right away. Claude judges each job against your profile and default résumé from Settings, and follows the notes you leave when you disagree with a verdict."
+        hint={`Paste the URL of a LinkedIn search with your filters already set: keywords, location, date posted, salary. Turn a search off to skip it in checks; the switch saves right away. ${judgeName} judges each job against your profile and default résumé from Settings, and follows the notes you leave when you disagree with a verdict.`}
         collapsible
         defaultCollapsed={false}
       >

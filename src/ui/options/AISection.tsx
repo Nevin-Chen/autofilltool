@@ -16,13 +16,17 @@ import {
   CLAUDE_BRIDGE_DEFAULT_BASE,
   CLAUDE_BRIDGE_DEFAULT_MODEL,
 } from '@/ai/providers/claude-bridge';
+import {
+  AGY_BRIDGE_DEFAULT_BASE,
+  AGY_BRIDGE_DEFAULT_MODEL,
+} from '@/ai/providers/agy-bridge';
 import { Section } from './Section';
 
-type LocalProvider = 'ollama' | 'claude-bridge';
+type LocalProvider = 'ollama' | 'claude-bridge' | 'agy-bridge';
 type RemoteProvider = Exclude<AiProvider, 'none' | LocalProvider>;
 
 function isLocalProvider(p: AiProvider): p is LocalProvider {
-  return p === 'ollama' || p === 'claude-bridge';
+  return p === 'ollama' || p === 'claude-bridge' || p === 'agy-bridge';
 }
 
 function needsKey(p: AiProvider): p is RemoteProvider {
@@ -32,6 +36,7 @@ function needsKey(p: AiProvider): p is RemoteProvider {
 const LOCAL_PROVIDER_BASE: Record<LocalProvider, string> = {
   ollama: OLLAMA_DEFAULT_BASE,
   'claude-bridge': CLAUDE_BRIDGE_DEFAULT_BASE,
+  'agy-bridge': AGY_BRIDGE_DEFAULT_BASE,
 };
 
 const REMOTE_PROVIDER_HOSTS: Record<RemoteProvider, string> = {
@@ -46,6 +51,7 @@ const PROVIDER_DEFAULT_MODELS: Record<Exclude<AiProvider, 'none'>, string> = {
   gemini: 'gemini-2.5-flash',
   ollama: OLLAMA_DEFAULT_MODEL,
   'claude-bridge': CLAUDE_BRIDGE_DEFAULT_MODEL,
+  'agy-bridge': AGY_BRIDGE_DEFAULT_MODEL,
 };
 
 const PROVIDER_KEY_HINT: Record<RemoteProvider, string> = {
@@ -285,6 +291,16 @@ export function AISection({
               Claude Code (local bridge)
               {savedProvider === 'claude-bridge' && <CurrentTag />}
             </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="radio"
+                name="ai-provider"
+                checked={settings.provider === 'agy-bridge'}
+                onChange={() => setProvider('agy-bridge')}
+              />
+              Antigravity (local bridge)
+              {savedProvider === 'agy-bridge' && <CurrentTag />}
+            </label>
           </div>
           {settings.provider === 'claude-bridge' && (
             <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
@@ -298,6 +314,21 @@ export function AISection({
               <span className="font-mono">haiku</span>. See{' '}
               <span className="font-mono">bridge/README.md</span> for setup and
               the writing-voice spec.
+            </p>
+          )}
+          {settings.provider === 'agy-bridge' && (
+            <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+              Drafts and Job Feed checks run through your Antigravity (
+              <span className="font-mono">agy</span>) CLI login, not an API key.
+              Does not use Ollama. Start the bridge with{' '}
+              <code className="font-mono">npm run bridge:agy</code>, then leave
+              the endpoint below at{' '}
+              <span className="font-mono">{AGY_BRIDGE_DEFAULT_BASE}</span>.
+              Default model:{' '}
+              <span className="font-mono">{AGY_BRIDGE_DEFAULT_MODEL}</span> (any
+              slug from <span className="font-mono">agy models</span> works).
+              See <span className="font-mono">bridge/README.md</span> for setup
+              and the writing-voice spec.
             </p>
           )}
           {settings.provider === 'gemini' && (
@@ -372,15 +403,30 @@ export function AISection({
                     onChange({ ...settings, endpoint: e.target.value.trim() });
                     setStatus({ kind: 'idle' });
                   }}
-                  placeholder={OLLAMA_DEFAULT_BASE}
+                  placeholder={LOCAL_PROVIDER_BASE[settings.provider]}
                   autoComplete="off"
                   spellCheck={false}
                   className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs shadow-sm focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
                 />
                 <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">
-                  Leave blank for the localhost default. Point at a LAN host
-                  (e.g. <span className="font-mono">http://192.168.1.10:11434</span>)
-                  if Ollama runs on another machine.
+                  {settings.provider === 'ollama' ? (
+                    <>
+                      Leave blank for the localhost default. Point at a LAN host
+                      (e.g.{' '}
+                      <span className="font-mono">
+                        http://192.168.1.10:11434
+                      </span>
+                      ) if Ollama runs on another machine.
+                    </>
+                  ) : (
+                    <>
+                      Leave blank for the localhost default (
+                      <span className="font-mono">
+                        {LOCAL_PROVIDER_BASE[settings.provider]}
+                      </span>
+                      ).
+                    </>
+                  )}
                 </span>
               </label>
             )}

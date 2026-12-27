@@ -12,6 +12,7 @@ import { Results } from './Results';
 export function JobsApp() {
   const [feed, setFeed] = useState<JobFeed>(emptyJobFeed);
   const [jobSettings, setJobSettings] = useState<JobFeedSettings | null>(null);
+  const [judgeName, setJudgeName] = useState('Claude');
   const [startError, setStartError] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [confirmingClear, setConfirmingClear] = useState(false);
@@ -24,7 +25,10 @@ export function JobsApp() {
 
   useEffect(() => {
     void getJobFeed().then(setFeed);
-    void getSettings().then((settings) => setJobSettings(settings.jobs));
+    void getSettings().then((settings) => {
+      setJobSettings(settings.jobs);
+      setJudgeName(settings.ai.provider === 'agy-bridge' ? 'Antigravity' : 'Claude');
+    });
     const clearBadge = () => void chrome.action.setBadgeText({ text: '' });
     clearBadge();
     window.addEventListener('focus', clearBadge);
@@ -75,7 +79,7 @@ export function JobsApp() {
         <div>
           <h1 className="text-xl font-semibold">Job feed</h1>
           <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-            New postings from today on your saved searches, sorted by Claude against your résumé.
+            New postings from today on your saved searches, sorted by {judgeName} against your résumé.
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
@@ -100,11 +104,16 @@ export function JobsApp() {
         </div>
       </header>
 
-      <CheckStatus check={check} now={now} startError={startError} />
-      <AgreementLine feedback={feedback} />
+      <CheckStatus check={check} now={now} startError={startError} judgeName={judgeName} />
+      <AgreementLine feedback={feedback} judgeName={judgeName} />
 
       {jobSettings && (
-        <SearchSettings initial={jobSettings} onSaved={setJobSettings} checkRunning={running !== null} />
+        <SearchSettings
+          initial={jobSettings}
+          onSaved={setJobSettings}
+          checkRunning={running !== null}
+          judgeName={judgeName}
+        />
       )}
 
       <Results
@@ -113,6 +122,7 @@ export function JobsApp() {
         now={now}
         feedback={feedback}
         searches={jobSettings?.searches ?? []}
+        judgeName={judgeName}
       />
 
       {feed.jobs.length > 0 && (
@@ -149,12 +159,12 @@ export function JobsApp() {
   );
 }
 
-function AgreementLine(props: { feedback: readonly JobFeedback[] }) {
+function AgreementLine(props: { feedback: readonly JobFeedback[]; judgeName: string }) {
   const { rated, agreed } = agreementStats(props.feedback);
   if (rated === 0) return null;
   return (
     <p className="text-xs text-slate-500 dark:text-slate-400">
-      You agreed with {agreed} of the {rated} verdicts you rated. Your disagreements go to Claude on every check.
+      You agreed with {agreed} of the {rated} verdicts you rated. Your disagreements go to {props.judgeName} on every check.
     </p>
   );
 }
